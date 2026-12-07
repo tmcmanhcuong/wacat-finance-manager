@@ -1,5 +1,5 @@
 import { useNavigate, useLocation } from 'react-router';
-import { Home, ArrowLeftRight, CreditCard, Calendar, Grid3x3, Settings, Cat, FolderTree, LogOut, type LucideIcon } from 'lucide-react';
+import { Home, ArrowLeftRight, CreditCard, Calendar, Grid3x3, Settings, Cat, FolderTree, LogOut, Users, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { supabase } from '../../lib/supabase';
 
@@ -14,6 +14,7 @@ export function Sidebar() {
     { path: '/categories', icon: FolderTree, label: 'Categories' },
     { path: '/debts', icon: Calendar, label: 'Debts' },
     { path: '/subscriptions', icon: Grid3x3, label: 'Subscriptions' },
+    { path: '/splits', icon: Users, label: 'Split Bills' },
   ];
 
   const handleSignOut = async () => {

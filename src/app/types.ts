@@ -63,3 +63,20 @@ export interface Stats {
   monthly: number;
   yearly: number;
 }
+export interface SplitParticipant {
+  id: string;
+  name: string;
+  amount: number;
+  paid: boolean;
+  paidDate?: string;
+}
+
+export interface BillSplit {
+  id: string;
+  title: string;
+  date: string;
+  totalAmount: number;
+  myShare: number;
+  participants: SplitParticipant[];
+  note?: string;
+}

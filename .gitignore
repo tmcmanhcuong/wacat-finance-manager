@@ -92,3 +92,6 @@ agent/
 
 openspec/
 GEMINI.md
+
+# Local test credentials (do not commit)
+TEST_ACCOUNT.local.md

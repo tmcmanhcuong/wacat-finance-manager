@@ -194,16 +194,22 @@ export const calculateStats = (
   monthly: { income: number; expense: number; net: number };
   yearly: { income: number; expense: number; net: number };
 } => {
-  const now = new Date('2026-03-10');
-  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const yearStart = new Date(now.getFullYear(), 0, 1);
+  // Compare as local YYYY-MM-DD strings so each period has a proper start AND end
+  const toISO = (d: Date) => {
+    const off = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - off).toISOString().split('T')[0];
+  };
+  const now = new Date();
+  const today = toISO(now);
+  const dayStart = today;
+  const weekStart = toISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6));
+  const monthStart = toISO(new Date(now.getFullYear(), now.getMonth(), 1));
+  const yearStart = toISO(new Date(now.getFullYear(), 0, 1));
 
-  const calculatePeriod = (startDate: Date) => {
+  const calculatePeriod = (startDate: string) => {
     const periodTransactions = transactions.filter(t => {
-      const tDate = new Date(t.date);
-      return tDate >= startDate && t.type !== 'transfer';
+      const tDate = (t.date ?? '').slice(0, 10);
+      return tDate >= startDate && tDate <= today && t.type !== 'transfer';
     });
 
     const income = periodTransactions

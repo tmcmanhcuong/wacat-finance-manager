@@ -6,6 +6,7 @@ import { Accounts } from './pages/accounts';
 import { Categories } from './pages/categories';
 import { Debts } from './pages/debts';
 import { Subscriptions } from './pages/subscriptions';
+import { Splits } from './pages/splits';
 import { SignIn } from './pages/signin';
 import { AuthGuard } from './components/auth-guard';
 
@@ -30,6 +31,7 @@ export const router = createBrowserRouter([
           { path: 'categories', Component: Categories },
           { path: 'debts', Component: Debts },
           { path: 'subscriptions', Component: Subscriptions },
+          { path: 'splits', Component: Splits },
         ],
       },
     ],
