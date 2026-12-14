@@ -9,6 +9,7 @@ import { useAccounts } from '../../hooks/useAccounts';
 import { motion } from 'motion/react';
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { recordMoneyMove } from '../../services/cashflow';
 import { Debt } from '../types';
 
 export function Debts() {
@@ -19,6 +20,8 @@ export function Debts() {
   const [paidAmount, setPaidAmount] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
   const [dueDate, setDueDate] = useState('');
+  // Account the lent money left from / borrowed money went into ('none' = tracking only)
+  const [newDebtAccount, setNewDebtAccount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -100,7 +103,7 @@ export function Debts() {
   };
 
   const { debts, addDebt, markAsReceived, payInstallment, editDebt } = useDebts();
-  const { accounts } = useAccounts();
+  const { accounts, refetch: refetchAccounts } = useAccounts();
 
   const [isNewUser, setIsNewUser] = useState(false);
 
@@ -141,6 +144,12 @@ export function Debts() {
       return;
     }
 
+    const movesMoney = debtType === 'lent' || debtType === 'borrowed';
+    if (movesMoney && !newDebtAccount) {
+      setSubmitError(debtType === 'lent' ? 'Choose the account you lent the money from' : 'Choose the account the borrowed money went into');
+      return;
+    }
+
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -153,7 +162,21 @@ export function Debts() {
         totalAmount: amountVal,
         dueDate: dateVal,
       });
+      // Move the money still outstanding (total minus what's already been settled)
+      if (movesMoney && newDebtAccount !== 'none') {
+        const outstanding = amountVal - (Number(paidAmount) || 0);
+        await recordMoneyMove({
+          direction: debtType === 'lent' ? 'out' : 'in',
+          amount: outstanding,
+          category: debtType === 'lent' ? 'loan-out' : 'loan-in',
+          date: getLocalISODate(),
+          accountId: newDebtAccount,
+          description: `${debtType === 'lent' ? 'Lent to' : 'Borrowed from'} ${trimmedPerson}${description ? ` - ${description}` : ''}`,
+        });
+        refetchAccounts();
+      }
       setShowForm(false);
+      setNewDebtAccount('');
       setPerson('');
       setDescription('');
       setPaidAmount('');
@@ -626,6 +649,33 @@ export function Debts() {
                 </div>
               </div>
 
+              {/* Account the money moves through (lent / borrowed only) */}
+              {(debtType === 'lent' || debtType === 'borrowed') && (
+                <div className="mb-4">
+                  <label className="block text-foreground mb-2">
+                    {debtType === 'lent' ? 'Lent from account' : 'Received into account'} <span className="text-destructive">*</span>
+                  </label>
+                  <Select value={newDebtAccount} onValueChange={setNewDebtAccount}>
+                    <SelectTrigger><SelectValue placeholder="Select Account" /></SelectTrigger>
+                    <SelectContent>
+                      {accounts.map(account => (
+                        <SelectItem key={account.id} value={account.id}>
+                          {account.name} - {formatCurrency(account.balance)}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="none">Don't record (tracking only)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {newDebtAccount && newDebtAccount !== 'none' && Number(totalAmount) > 0 && (
+                    <p className="text-muted-foreground text-xs mt-2">
+                      {debtType === 'lent' ? 'Will deduct ' : 'Will add '}
+                      {formatCurrency(Number(totalAmount) - (Number(paidAmount) || 0))}
+                      {debtType === 'lent' ? ' from' : ' to'} this account. Not counted as income/expense.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Preview */}
               {totalAmount && Number(totalAmount) > 0 && (
                 <div className="mb-4 p-4 bg-muted rounded-xl">
@@ -846,6 +896,7 @@ export function Debts() {
                                   receiveNote || 'Payment received',
                                 );
                                 setShowReceiveForm(false);
+                                refetchAccounts();
                                 setReceiveAmount('');
                                 setReceiveDate(getLocalISODate());
                                 setReceiveNote('');
@@ -1193,6 +1244,7 @@ export function Debts() {
                                   payNote || 'Payment made',
                                 );
                                 setShowPayForm(false);
+                                refetchAccounts();
                                 setPayAmount('');
                                 setPayDate(getLocalISODate());
                                 setPayNote('');

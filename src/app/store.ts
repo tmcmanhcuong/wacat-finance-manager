@@ -186,6 +186,20 @@ export const getTotalBalance = (accounts: Account[]): number => {
 };
 
 // Calculate stats
+// Categories for money that only goes out and comes back (lending, borrowing,
+// paying for friends). They change account balances but are NOT real income/expense.
+export const NON_STAT_CATEGORIES = new Set([
+  'debt-collection', // money a friend paid back on a 'lent' debt
+  'loan-out',
+  'loan-in',
+  'loan-repay',
+  'split-advance',
+  'split-reimburse',
+]);
+
+export const countsInStats = (t: Transaction): boolean =>
+  t.type !== 'transfer' && !NON_STAT_CATEGORIES.has(t.category);
+
 export const calculateStats = (
   transactions: Transaction[]
 ): {
@@ -209,7 +223,7 @@ export const calculateStats = (
   const calculatePeriod = (startDate: string) => {
     const periodTransactions = transactions.filter(t => {
       const tDate = (t.date ?? '').slice(0, 10);
-      return tDate >= startDate && tDate <= today && t.type !== 'transfer';
+      return tDate >= startDate && tDate <= today && countsInStats(t);
     });
 
     const income = periodTransactions
@@ -241,7 +255,7 @@ export const calculateByCategory = (
     .filter(c => c.type === type)
     .map(category => {
       const total = transactions
-        .filter(t => t.category === category.id && t.type === type)
+        .filter(t => t.category === category.id && t.type === type && countsInStats(t))
         .reduce((sum, t) => sum + t.amount, 0);
       
       return {

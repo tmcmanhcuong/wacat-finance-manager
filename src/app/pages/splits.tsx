@@ -4,7 +4,11 @@ import { Plus, Trash2, Users, Loader2, Check, X, Divide, Pencil, Receipt, Wallet
 import { Card } from '@/app/components/ui/card';
 import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
-import { formatCurrency, getLocalISODate } from '../store';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/app/components/ui/select';
+import { formatCurrency, getLocalISODate, NON_STAT_CATEGORIES } from '../store';
+import { useAccounts } from '../../hooks/useAccounts';
+import { useCategories } from '../../hooks/useCategories';
+import { recordMoneyMove } from '../../services/cashflow';
 import { useBillSplits } from '../../hooks/useBillSplits';
 import type { BillSplit, SplitParticipant } from '../types';
 
@@ -15,6 +19,12 @@ const emptyParticipant = (): DraftParticipant => ({ id: newId(), name: '', amoun
 
 export function Splits() {
   const { splits, loading, error, addSplit, updateSplit, deleteSplit } = useBillSplits();
+  const { accounts } = useAccounts();
+  const { categories } = useCategories();
+  const expenseCategories = categories.filter(c => c.type === 'expense' && !NON_STAT_CATEGORIES.has(c.id));
+  const [payAccount, setPayAccount] = useState('');
+  const [myCategory, setMyCategory] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -40,6 +50,8 @@ export function Splits() {
     setNote('');
     setIncludeMe(true);
     setParticipants([emptyParticipant()]);
+    setPayAccount('');
+    setMyCategory('');
     setFormError(null);
   };
 
@@ -53,6 +65,8 @@ export function Splits() {
     setNote(s.note ?? '');
     setIncludeMe(s.myShare > 0);
     setParticipants(s.participants.map(p => ({ ...p, amount: String(p.amount) })));
+    setPayAccount(s.accountId ?? 'none');
+    setMyCategory(s.myCategory ?? '');
     setFormError(null);
     setShowForm(true);
   };
@@ -87,13 +101,28 @@ export function Splits() {
     if (cleaned.length === 0) return setFormError('Add at least one person');
     if (cleaned.some(p => p.amount <= 0)) return setFormError('Each person needs an amount > 0');
     if (myShare < 0) return setFormError('Shares add up to more than the total');
+    if (!editingId && !payAccount) return setFormError('Choose the account you paid from');
+    const linked = !editingId && payAccount !== 'none';
+    if (linked && myShare > 0 && !myCategory) return setFormError('Choose a category for your share');
 
     setSubmitting(true);
     setFormError(null);
     try {
       const payload = { title: title.trim(), date, totalAmount: totalNum, myShare, participants: cleaned, note: note.trim() };
-      if (editingId) await updateSplit(editingId, payload);
-      else await addSplit(payload);
+      if (editingId) {
+        // Editing never moves money again; only the tracking record changes
+        await updateSplit(editingId, payload);
+      } else {
+        await addSplit({ ...payload, accountId: linked ? payAccount : undefined, myCategory: linked ? myCategory : undefined });
+        if (linked) {
+          const label = title.trim();
+          // My own share is a real expense
+          await recordMoneyMove({ direction: 'out', amount: myShare, category: myCategory, date, accountId: payAccount, description: `${label} (my share)` });
+          // The part I fronted for people who haven't paid yet is not
+          const advanced = cleaned.filter(p => !p.paid).reduce((a, p) => a + p.amount, 0);
+          await recordMoneyMove({ direction: 'out', amount: advanced, category: 'split-advance', date, accountId: payAccount, description: `${label} (paid for others)` });
+        }
+      }
       setShowForm(false);
       resetForm();
     } catch (err) {
@@ -103,17 +132,58 @@ export function Splits() {
     }
   };
 
-  const togglePaid = (s: BillSplit, pid: string) => {
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const togglePaid = async (s: BillSplit, pid: string) => {
+    const person = s.participants.find(p => p.id === pid);
+    if (!person || busy) return;
+    const today = getLocalISODate();
     const next = s.participants.map(p =>
-      p.id === pid ? { ...p, paid: !p.paid, paidDate: !p.paid ? getLocalISODate() : undefined } : p
+      p.id === pid ? { ...p, paid: !p.paid, paidDate: !p.paid ? today : undefined } : p
     );
-    updateSplit(s.id, { participants: next }).catch(() => {});
+    setBusy(s.id);
+    setActionError(null);
+    try {
+      await updateSplit(s.id, { participants: next });
+      if (s.accountId) {
+        await recordMoneyMove({
+          direction: person.paid ? 'out' : 'in', // unticking reverses the payback
+          amount: person.amount,
+          category: 'split-reimburse',
+          date: today,
+          accountId: s.accountId,
+          description: `${s.title} - ${person.name}${person.paid ? ' (undo payback)' : ' paid back'}`,
+        });
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update');
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const markAllPaid = (s: BillSplit) => {
+  const markAllPaid = async (s: BillSplit) => {
+    if (busy) return;
     const today = getLocalISODate();
-    updateSplit(s.id, { participants: s.participants.map(p => (p.paid ? p : { ...p, paid: true, paidDate: today })) }).catch(() => {});
+    const unpaid = s.participants.filter(p => !p.paid);
+    setBusy(s.id);
+    setActionError(null);
+    try {
+      await updateSplit(s.id, { participants: s.participants.map(p => (p.paid ? p : { ...p, paid: true, paidDate: today })) });
+      if (s.accountId) {
+        for (const p of unpaid) {
+          await recordMoneyMove({ direction: 'in', amount: p.amount, category: 'split-reimburse', date: today, accountId: s.accountId, description: `${s.title} - ${p.name} paid back` });
+        }
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update');
+    } finally {
+      setBusy(null);
+    }
   };
+
+  const editingSplit = editingId ? splits.find(x => x.id === editingId) : undefined;
+  const editingLinked = !!editingSplit?.accountId;
 
   const handleDelete = (s: BillSplit) => {
     if (confirm(`Delete "${s.title}"?`)) deleteSplit(s.id).catch(() => {});
@@ -171,6 +241,8 @@ export function Splits() {
         </Card>
       )}
 
+      {actionError && <Card className="p-4 mb-6 text-destructive text-sm">{actionError}</Card>}
+
       {/* Summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         <Card className="p-6">
@@ -207,6 +279,42 @@ export function Splits() {
               </div>
             </div>
 
+            {!editingId ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                <div>
+                  <label className="block text-foreground mb-2">Paid from account</label>
+                  <Select value={payAccount} onValueChange={setPayAccount}>
+                    <SelectTrigger><SelectValue placeholder="Select Account" /></SelectTrigger>
+                    <SelectContent>
+                      {accounts.map(a => (
+                        <SelectItem key={a.id} value={a.id}>{a.name} - {formatCurrency(a.balance)}</SelectItem>
+                      ))}
+                      <SelectItem value="none">Don't record (tracking only)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {payAccount && payAccount !== 'none' && (
+                  <div>
+                    <label className="block text-foreground mb-2">Category for your share</label>
+                    <Select value={myCategory} onValueChange={setMyCategory}>
+                      <SelectTrigger><SelectValue placeholder="Select Category" /></SelectTrigger>
+                      <SelectContent>
+                        {expenseCategories.map(c => (
+                          <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-sm mb-6">
+                {editingLinked
+                  ? 'Editing only changes the record. Balances and transactions are not adjusted; tick people as paid on the bill card instead.'
+                  : 'This bill is tracking only (not linked to an account).'}
+              </p>
+            )}
+
             <div className="flex items-center justify-between mb-3">
               <label className="text-foreground">People who owe you</label>
               <div className="flex items-center gap-4">
@@ -225,8 +333,8 @@ export function Splits() {
                 <div key={p.id} className="flex items-center gap-3">
                   <Input className="flex-1" placeholder="Name" value={p.name} onChange={(e: ChangeEvent<HTMLInputElement>) => updateDraft(p.id, { name: e.target.value })} />
                   <Input className="w-48" type="number" placeholder="Amount" value={p.amount} onChange={(e: ChangeEvent<HTMLInputElement>) => updateDraft(p.id, { amount: e.target.value })} />
-                  <label className="flex items-center gap-1 text-sm text-muted-foreground w-20">
-                    <input type="checkbox" checked={p.paid} onChange={e => updateDraft(p.id, { paid: e.target.checked, paidDate: e.target.checked ? getLocalISODate() : undefined })} />
+                  <label className={`flex items-center gap-1 text-sm text-muted-foreground w-20 ${editingLinked ? 'opacity-50' : ''}`}>
+                    <input type="checkbox" disabled={editingLinked} checked={p.paid} onChange={e => updateDraft(p.id, { paid: e.target.checked, paidDate: e.target.checked ? getLocalISODate() : undefined })} />
                     Paid
                   </label>
                   <button
@@ -247,6 +355,11 @@ export function Splits() {
               <span className="text-muted-foreground">
                 Your share: <span className={myShare < 0 ? 'text-destructive' : 'text-foreground'}>{formatCurrency(myShare)}</span>
               </span>
+              {!editingId && payAccount && payAccount !== 'none' && totalNum > 0 && (
+                <span className="text-muted-foreground w-full">
+                  Will deduct {formatCurrency(totalNum - participants.filter(p => p.paid).reduce((a, p) => a + (Number(p.amount) || 0), 0))} from the account. Only your share counts as expense.
+                </span>
+              )}
             </div>
 
             <div className="mt-4">
@@ -297,6 +410,11 @@ export function Splits() {
                       {new Date(s.date + 'T00:00:00').toLocaleDateString('vi-VN')} · Total {formatCurrency(s.totalAmount)} · Your share {formatCurrency(s.myShare)}
                     </p>
                     {s.note && <p className="text-muted-foreground text-sm mt-1">{s.note}</p>}
+                    <p className="text-muted-foreground text-xs mt-1">
+                      {s.accountId
+                        ? `Paid from ${accounts.find(a => a.id === s.accountId)?.name ?? 'account'} · paybacks go back there`
+                        : 'Tracking only'}
+                    </p>
                   </div>
                   <div className="flex items-center gap-1">
                     {owed > 0 && (
@@ -318,6 +436,7 @@ export function Splits() {
                     <button
                       key={p.id}
                       onClick={() => togglePaid(s, p.id)}
+                      disabled={busy === s.id}
                       className="w-full flex items-center justify-between px-4 py-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors text-left"
                     >
                       <span className="flex items-center gap-3">

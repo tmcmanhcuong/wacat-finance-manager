@@ -149,7 +149,8 @@ export function useDebts() {
             await transactionsService.create({
                 type: 'expense',
                 amount: payAmount,
-                category: 'debt-payment',
+                // Repaying borrowed money isn't a real expense; installments are
+                category: debt.type === 'borrowed' ? 'loan-repay' : 'debt-payment',
                 date: payDate,
                 accountId: payAccount,
                 description: `${debt.person} - ${debt.description}${payNote ? ` (${payNote})` : ''}`,

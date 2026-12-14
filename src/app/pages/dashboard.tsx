@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { Cat, Plus, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight, ArrowRightLeft, DollarSign, Loader2, Wallet, Building2, Smartphone, PiggyBank, Sun, Moon, Monitor, type LucideIcon } from 'lucide-react';
 import { Card } from '@/app/components/ui/card';
 import { useThemeContext } from '../components/theme-provider';
-import { getTotalBalance, calculateStats, calculateByCategory, formatCurrency } from '../store';
+import { getTotalBalance, calculateStats, calculateByCategory, formatCurrency, countsInStats } from '../store';
 import { useAccounts } from '../../hooks/useAccounts';
 import { useTransactions } from '../../hooks/useTransactions';
 import { useCategories } from '../../hooks/useCategories';
@@ -70,7 +70,7 @@ export function Dashboard() {
   const monthlyData = useMemo(() => {
     const months: Record<string, { name: string; income: number; expense: number }> = {};
     transactions.forEach((t) => {
-      if (t.type === 'transfer') return;
+      if (!countsInStats(t)) return;
       const d = new Date(t.date);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleString('en', { month: 'short' });

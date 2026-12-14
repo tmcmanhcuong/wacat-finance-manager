@@ -8,6 +8,12 @@ export const SYSTEM_CATEGORIES: Category[] = [
     { id: 'debt-collection', name: 'Debt Collection', icon: 'DollarSign', type: 'income', color: '#4ECDC4', isSystem: true },
     { id: 'debt-payment', name: 'Debt Payment', icon: 'CreditCard', type: 'expense', color: '#FF6B6B', isSystem: true },
     { id: 'Installment', name: 'Installment', icon: 'Calendar', type: 'expense', color: '#FFC75F', isSystem: true },
+    // Money that only moves out and comes back (not counted in income/expense stats)
+    { id: 'loan-out', name: 'Loan Out', icon: 'HandCoins', type: 'expense', color: '#8B92A0', isSystem: true },
+    { id: 'loan-in', name: 'Borrowed Money', icon: 'HandCoins', type: 'income', color: '#8B92A0', isSystem: true },
+    { id: 'loan-repay', name: 'Loan Repayment', icon: 'HandCoins', type: 'expense', color: '#8B92A0', isSystem: true },
+    { id: 'split-advance', name: 'Paid for Others', icon: 'Users', type: 'expense', color: '#8B92A0', isSystem: true },
+    { id: 'split-reimburse', name: 'Split Reimbursement', icon: 'Users', type: 'income', color: '#8B92A0', isSystem: true },
 ];
 
 export const SYSTEM_CATEGORY_IDS = SYSTEM_CATEGORIES.map(c => c.id);

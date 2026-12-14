@@ -79,4 +79,8 @@ export interface BillSplit {
   myShare: number;
   participants: SplitParticipant[];
   note?: string;
+  /** Account that paid the bill; when set, paybacks are added to it */
+  accountId?: string;
+  /** Expense category for my own share */
+  myCategory?: string;
 }

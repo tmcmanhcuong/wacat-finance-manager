@@ -9,6 +9,8 @@ const mapSplit = (row: any): BillSplit => ({
     myShare: Number(row.my_share),
     participants: row.participants ?? [],
     note: row.note ?? undefined,
+    accountId: row.account_id ?? undefined,
+    myCategory: row.my_category ?? undefined,
 });
 
 const toRow = (s: Partial<Omit<BillSplit, 'id'>>) => {
@@ -19,6 +21,8 @@ const toRow = (s: Partial<Omit<BillSplit, 'id'>>) => {
     if (s.myShare !== undefined) row.my_share = s.myShare;
     if (s.participants !== undefined) row.participants = s.participants;
     if (s.note !== undefined) row.note = s.note || null;
+    if (s.accountId !== undefined) row.account_id = s.accountId || null;
+    if (s.myCategory !== undefined) row.my_category = s.myCategory || null;
     return row;
 };
 
